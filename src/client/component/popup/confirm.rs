@@ -45,7 +45,7 @@ impl PopupHandleKey for ConfirmPopup {
 				});
 			},
 			_ => {
-				client_state.popup_manager.pop();
+				client_state.popup_manager.pop_defer();
 			}
 		}
 		true
