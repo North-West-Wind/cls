@@ -4,7 +4,7 @@ use ratatui::{layout::Rect, style::{Color, Modifier, Style}, text::{Line, Span},
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use substring::Substring;
 
-use crate::{client::{AtomicClientState, ClientState, component::{block::BlockNavigation, popup::{PopupComponent, input::{FLAG_NONE, InputPopup}, key_bind::KeyBindPopup}}}, common::socket::ClientToServer};
+use crate::{client::{AtomicClientState, ClientState, component::{block::BlockNavigation, popup::{PopupComponent, input::{FLAG_INT, FLAG_NONE, InputPopup}, key_bind::KeyBindPopup}}}, common::socket::ClientToServer};
 
 use super::{loop_index, BlockHandleKey, BlockRenderArea};
 
@@ -17,7 +17,7 @@ impl Default for SettingsBlock {
 	fn default() -> Self {
 		Self {
 			selected: 0,
-			options: 6
+			options: 5
 		}
 	}
 }
@@ -51,6 +51,7 @@ impl BlockRenderArea for SettingsBlock {
 		self.left_right_line("Loopbacks".to_string(), config.loopbacks.join(","), width as usize, &mut lines);
 		self.left_right_line("Playlist Mode".to_string(), config.playlist_mode.to_string(), width as usize, &mut lines);
 		self.left_right_line("Fast Scan".to_string(), config.fast_scan.to_string(), width as usize, &mut lines);
+		self.left_right_line("Search Distance".to_string(), config.search_distance.to_string(), width as usize, &mut lines);
 		f.render_widget(Paragraph::new(lines).block(block), area);
 	}
 }
@@ -146,6 +147,18 @@ impl SettingsBlock {
 				let mut client_state = client_state.write();
 				client_state.config.fast_scan = !client_state.config.fast_scan;
 				client_state.dirty = true;
+				true
+			},
+			// Search distance
+			4 => {
+				let loopbacks = client_state.read().config.loopbacks.join(",");
+				client_state.clone().read().popup_manager.push(PopupComponent::Input(InputPopup::new(loopbacks, "Search Distance".to_string(), FLAG_INT, move |value| {
+					let dist = u16::from_str_radix(value, 10).unwrap();
+					let mut client_state = client_state.write();
+					client_state.config.search_distance = dist;
+					client_state.dirty = true;
+					client_state.request(ClientToServer::SetSearchDistance(dist));
+				})));
 				true
 			},
 			_ => false

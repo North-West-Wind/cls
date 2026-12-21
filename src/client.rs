@@ -191,7 +191,7 @@ pub(self) struct ClientState {
 	selected_tab: usize,
 	selected_wave: usize,
 
-	search_results: Vec<(i64, SearchResult)>,
+	search_results: Vec<(u16, SearchResult)>,
 	search_state: SearchState,
 }
 

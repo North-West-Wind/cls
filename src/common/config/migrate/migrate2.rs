@@ -15,6 +15,7 @@ pub struct ConfigV2 {
 	pub loopbacks: Vec<String>,
 	pub playlist_mode: bool,
 	pub fast_scan: bool,
+	pub search_distance: u16,
   #[serde(with = "indexmap::map::serde_seq")]
 	pub files: IndexMap<String, IndexMap<String, SaveableFile>>,
 	pub waves: Vec<SaveableWave>,
@@ -30,6 +31,7 @@ impl Default for ConfigV2 {
 			loopbacks: vec![],
 			playlist_mode: false,
 			fast_scan: true,
+			search_distance: 3,
 			files: IndexMap::new(),
 			waves: vec![],
 			dialogs: vec![],

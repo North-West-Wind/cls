@@ -54,6 +54,7 @@ pub enum ClientToServer {
 	DeleteDialog(u64),
 	SetStopKey(Vec<AnyKey>),
 	SetPlaylistMode(bool),
+	SetSearchDistance(u16),
 }
 
 #[derive(Debug, PartialEq)]
@@ -148,6 +149,7 @@ pub fn decode_c2s(msg: &[u8]) -> Result<ClientToServer, Box<dyn std::error::Erro
 			Ok(SetStopKey(keys))
 		},
 		29 => Ok(SetPlaylistMode(msg[1] != 0)),
+		30 => Ok(SetSearchDistance(u16::from_be_bytes(msg[1..].try_into()?))),
 		_ => Err(UnknownMsgTypeError::new(msg[0]))
 	}?;
 	Ok(result)
@@ -278,6 +280,11 @@ pub fn encode_c2s(request: &ClientToServer) -> Vec<u8> {
 		},
 		SetPlaylistMode(enabled) => {
 			vec![29u8, if *enabled { 1 } else { 0 }]
+		},
+		SetSearchDistance(distance) => {
+			let mut buf = vec![30u8];
+			buf.extend(distance.to_be_bytes());
+			buf
 		},
 	}
 }

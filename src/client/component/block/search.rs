@@ -5,7 +5,7 @@ use crate::client::{AtomicClientState, ClientState, FileResult, MainOpened, Sear
 use super::{BlockHandleKey, BlockRenderArea};
 
 use crossterm::event::{Event, KeyCode, KeyEvent};
-use fuzzy_matcher::{FuzzyMatcher, skim::SkimMatcherV2};
+use frizbee::{Config, Matcher, Pattern};
 use ratatui::{Frame, layout::Rect, style::Color, widgets::{Block, Borders, Padding, Paragraph}};
 use rayon::iter::{IntoParallelRefIterator, ParallelExtend, ParallelIterator};
 use tui_input::{Input, backend::crossterm::EventHandler};
@@ -50,55 +50,44 @@ impl BlockHandleKey for SearchBlock {
 				let query = self.input.value().to_string();
 				thread::spawn(move || {
 					use SearchResult::*;
-					let matcher = SkimMatcherV2::default();
 					let mut results = vec![];
 					let client_state = atomic_client_state.read();
+					let patterns = Pattern::parse_query(&query).into_iter().map(|p| p.max_typos(Some(client_state.config.search_distance))).collect::<Vec<_>>();
+					let mut matcher = Matcher::from_patterns(&patterns, &Config::default());
 					
 					// Search file
-					results.par_extend(client_state.file_tabs.par_iter().flat_map(|(tab, files)| {
-						files.par_iter().filter_map(|(name, info)| {
-							if let Some(score) = matcher.fuzzy_match(name, &query) {
-								Some((score, File(FileResult {
-									parent: tab.clone(),
-									name: name.clone(),
-									info: info.clone()
-								})))
-							} else {
-								None
-							}
+					let files = client_state.file_tabs.par_iter().flat_map(|(tab, files)| {
+						files.par_iter().map(|(name, info)| FileResult {
+							parent: tab.clone(),
+							name: name.clone(),
+							info: info.clone()
 						}).collect::<Vec<_>>()
-					}));
+					}).collect::<Vec<_>>();
+					results.par_extend(matcher.match_list_parallel(&files.par_iter().map(|f| &f.name).collect::<Vec<_>>(), 0)
+						.par_iter().map(|m| (m.score, File(files[m.index as usize].clone()))));
 					// Search waves
-					results.par_extend(client_state.waves.par_iter().filter_map(|wave| {
-						if let Some(score) = matcher.fuzzy_match(&wave.base.label, &query) {
-							Some((score, Wave(SimpleResult {
-								uid: wave.base.uid,
-								has_id: wave.base.id.is_some(),
-								has_keys: !wave.base.keys.is_empty(),
-								main: wave.base.label.clone(),
-								sub: wave.details()
-							})))
-						} else {
-							None
-						}
-					}));
+					let waves = client_state.waves.par_iter().map(|wave| SimpleResult {
+						uid: wave.base.uid,
+						has_id: wave.base.id.is_some(),
+						has_keys: !wave.base.keys.is_empty(),
+						main: wave.base.label.clone(),
+						sub: wave.details()
+					}).collect::<Vec<_>>();
+					results.par_extend(matcher.match_list_parallel(&waves.par_iter().map(|w| &w.main).collect::<Vec<_>>(), 0)
+						.par_iter().map(|m| (m.score, Wave(waves[m.index as usize].clone()))));
 					// Search dialogs
-					results.par_extend(client_state.dialogs.par_iter().filter_map(|dialog| {
-						if let Some(score) = matcher.fuzzy_match(&dialog.label, &query) {
-							Some((score, Dialog(SimpleResult {
-								uid: dialog.uid,
-								has_id: dialog.id.is_some(),
-								has_keys: !dialog.keys.is_empty(),
-								main: dialog.label.clone(),
-								sub: String::new()
-							})))
-						} else {
-							None
-						}
-					}));
+					let dialogs = client_state.dialogs.par_iter().map(|dialog| SimpleResult {
+						uid: dialog.uid,
+						has_id: dialog.id.is_some(),
+						has_keys: !dialog.keys.is_empty(),
+						main: dialog.label.clone(),
+						sub: String::new()
+					}).collect::<Vec<_>>();
+					results.par_extend(matcher.match_list_parallel(&dialogs.par_iter().map(|d| &d.main).collect::<Vec<_>>(), 0)
+						.par_iter().map(|m| (m.score, Dialog(dialogs[m.index as usize].clone()))));
 					drop(client_state);
 					// Sort
-					results.sort_by_key(|(score, _)| -score);
+					results.sort_by_cached_key(|(score, _)| u16::MAX - score);
 					let mut client_state = atomic_client_state.write();
 					client_state.search_state = SearchState::Finish;
 					client_state.search_results = results;

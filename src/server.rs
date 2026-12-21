@@ -1,6 +1,6 @@
 use std::{collections::{HashMap, HashSet}, eprintln, format, fs::read_dir, io::{self, Write}, net::TcpStream, path::Path, println, sync::{Arc, atomic::{AtomicBool, AtomicU16, Ordering}, mpsc::{self, Sender}}, thread, vec};
 
-use fuzzy_matcher::{FuzzyMatcher, skim::SkimMatcherV2};
+use frizbee::{Config, Matcher, Pattern};
 use handy_keys::KeyboardListener;
 use parking_lot::RwLock;
 use rayon::iter::{IntoParallelRefIterator, ParallelBridge, ParallelExtend, ParallelIterator};
@@ -460,33 +460,36 @@ pub fn start_server(no_pacat: bool, cpal_device: String, no_log: bool) -> Result
 			},
 			PlaySearch(query) => {
 				// Search
-				let matcher = SkimMatcherV2::default();
 				let sample_rate = server_state.audio_settings.read().sample_rate;
 				let config = &server_state.state.read().config;
-				let result = config.files.par_iter().filter_map(|(tab, files)| {
+				let patterns = Pattern::parse_query(&query).into_iter().map(|p| p.max_typos(Some(config.search_distance))).collect::<Vec<_>>();
+				let mut matcher = Matcher::from_patterns(&patterns, &Config::default());
+				let paths = config.files.par_iter().filter_map(|(tab, files)| {
 					if let Ok(entries) = read_dir(Path::new(tab)) {
-						entries.into_iter().par_bridge().filter_map(|entry| {
-							if let Ok(entry) = entry {
-								let path = entry.path();
-								if !path.is_dir() && let Some(score) = matcher.fuzzy_match(path.file_name().unwrap().to_str().unwrap(), &query) {
-									let volume = if let Some(file) = files.get(entry.file_name().to_str().unwrap()) {
-										file.volume
-									} else {
-										100
-									};
-									return Some((score, format!("{}", path.to_str().unwrap()), volume))
-								}
+						Some(entries.into_iter().par_bridge().filter_map(|entry| {
+							if let Ok(entry) = entry && let path = entry.path() && !path.is_dir() {
+								let volume = if let Some(file) = files.get(entry.file_name().to_str().unwrap()) {
+									file.volume
+								} else {
+									100
+								};
+								Some((path, volume))
+							} else {
+								None
 							}
-							None
-						}).max_by(|(a, _, _), (b, _, _)| a.cmp(b))
+						}).collect::<Vec<_>>())
 					} else {
 						None
 					}
-				}).max_by(|(a, _, _), (b, _, _)| a.cmp(b));
+				}).flatten().collect::<Vec<_>>();
+				let file_names = paths.par_iter().map(|(path, _)| path.file_name().unwrap().to_str().unwrap().to_string()).collect::<Vec<_>>();
+				let result = matcher.match_list_parallel(&file_names, 0).par_iter().max_by_key(|m| m.score).cloned();
 				match result {
-					Some((_, path, volume)) => {
+					Some(m) => {
+						let (path, volume) = &paths[m.index as usize];
+						let path = path.to_str().unwrap().to_string();
 						request.reply(Success);
-						let file = ServerFile::new(path.clone(), volume as f32 / 100.0, config.playlist_mode);
+						let file = ServerFile::new(path.clone(), *volume as f32 / 100.0, config.playlist_mode);
 						let audio_data = server_state.audio_data.clone();
 						let server = server.clone();
 						let id = id.next();
@@ -668,6 +671,10 @@ pub fn start_server(no_pacat: bool, cpal_device: String, no_log: bool) -> Result
 			},
 			SetPlaylistMode(enabled) => {
 				server_state.state.write().config.playlist_mode = *enabled;
+				request.reply(Success);
+			},
+			SetSearchDistance(distance) => {
+				server_state.state.write().config.search_distance = *distance;
 				request.reply(Success);
 			},
 		}
