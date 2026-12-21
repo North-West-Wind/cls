@@ -6,7 +6,7 @@ use parking_lot::RwLock;
 use rayon::iter::{IntoParallelRefIterator, ParallelBridge, ParallelExtend, ParallelIterator};
 use ringbuf::HeapCons;
 
-use crate::{common::{config::{self, SoundboardConfig}, constant::{ADDRESS, APP_NAME}, keyboard::AnyKey, log, socket::{ClientToServer, ServerToClient, encode_c2s}}, server::{audio::create_audio_player, keys::KeyCombo, pulseaudio::{load_null_sink, loopback, unload_module}, server_ext::{dialog::ServerDialog, file::ServerFile, wave::ServerWave}, tcp::TcpServer}};
+use crate::{common::{config::{self, SoundboardConfig}, constant::{ADDRESS, APP_NAME}, keyboard::AnyKey, log, socket::{ClientToServer, ServerToClient, encode_c2s}}, server::{audio::create_audio_player, keys::KeyCombo, pulseaudio::{load_null_sink, loopback, unload_module, unload_zombie_modules}, server_ext::{dialog::ServerDialog, file::ServerFile, wave::ServerWave}, tcp::TcpServer}};
 
 mod audio;
 mod keys;
@@ -115,8 +115,13 @@ impl ServerState {
 		(*self.waves.write()) = waves;
 		(*self.dialogs.write()) = dialogs;
 
-		// Pulseaudio loopback reload
+		// Unload program-managed modules
 		self.pa_modules.drain().for_each(|(_, module_num)| { let _ = unload_module(&module_num); });
+
+		// Unload zombie modules
+		unload_zombie_modules();
+
+		// Pulseaudio loopback reload
 		self.pa_modules.insert(APP_NAME.to_string(), load_null_sink());
 		config.loopbacks.iter().for_each(|name| {
 			self.pa_modules.insert(name.clone(), loopback(name));

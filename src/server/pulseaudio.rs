@@ -1,5 +1,7 @@
 use std::{format, process::Command};
 
+use regex::Regex;
+
 use crate::common::{constant::APP_NAME, log};
 
 pub fn load_null_sink() -> String {
@@ -66,4 +68,39 @@ pub fn loopback(sink: &str) -> String {
 		return String::new();
 	}
 	result.unwrap().trim_end().to_string()
+}
+
+pub fn unload_zombie_modules() {
+	let appname = APP_NAME;
+	let result = Command::new("pactl").args([
+		"list",
+		"modules",
+		"short"
+	]).output();
+	
+	if result.is_err() {
+		log::warn(format!("Failed to unload zombie modules"));
+		return;
+	}
+	let result = String::from_utf8(result.unwrap().stdout);
+	if result.is_err() {
+		log::warn(format!("Failed to parse pactl module list"));
+		return;
+	}
+	let result = result.unwrap();
+	let re = Regex::new(r"^(\d+)\s+module-[\w-]+").unwrap();
+	for line in result.split("\n") {
+		let matches = re.captures(line);
+		if matches.is_none() {
+			continue;
+		}
+		let matches = matches.unwrap();
+		let module_num = matches.get(1);
+		if module_num.is_none() {
+			continue;
+		}
+		if line.contains(appname) {
+			let _ = unload_module(module_num.unwrap().as_str());
+		}
+	}
 }
