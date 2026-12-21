@@ -210,7 +210,6 @@ impl ClientState {
 			});
 			(tab.clone(), files)
 		}).collect();
-		log::info(format!("File tabs order after load_config: {}", self.file_tabs.keys().cloned().collect::<Vec<_>>().join(", ")));
 		// REMEMBER TO SCAN TABS AFTER THIS
 
 		self.waves = self.config.waves.par_iter().map(|wave| ClientWave::from(wave.clone())).collect();

@@ -146,7 +146,6 @@ pub fn scan(client_state: AtomicClientState, mode: Scanning) {
 				let client_state = client_state.clone();
 				thread::spawn(move || { let _ = scan_tab(client_state, tab); }).join().unwrap();
 			});
-			log::info(format!("File tabs order after scan all: {}", client_state.read().file_tabs.keys().cloned().collect::<Vec<_>>().join(", ")));
 			log::info("Scanned all tabs");
 		},
 		Scanning::One(index) => {
